@@ -85,6 +85,16 @@ from app.services.ingest.base import run_ingest
 from app.services.memory import enabled_connectors
 from app.services.memory.access import owns_entity
 from app.services.memory.recall import recall_workspace
+from app.services.pipelines import (
+    active_pipelines,
+    pipeline_to_dict,
+)
+from app.services.pipelines import (
+    delete_pipeline as delete_pipeline_record,
+)
+from app.services.pipelines import (
+    update_pipeline as update_pipeline_record,
+)
 
 log = logging.getLogger("nakatomi.mcp")
 
@@ -648,33 +658,15 @@ def mcp_resource_company(ctx: Context, company_id: str) -> str:
 
 @mcp.tool()
 def list_pipelines(ctx: Context) -> list[dict]:
+    """List active pipelines and their stages. Soft-deleted pipelines are omitted.
+
+    Scopes: pipelines:read.
+    """
     p, db = _principal_from_ctx(ctx)
     try:
         _require_scopes(p, "pipelines:read")
-        rows = db.scalars(select(Pipeline).where(Pipeline.workspace_id == p.workspace.id)).all()
-        out = []
-        for pipe in rows:
-            out.append(
-                {
-                    "id": pipe.id,
-                    "name": pipe.name,
-                    "slug": pipe.slug,
-                    "is_default": pipe.is_default,
-                    "stages": [
-                        {
-                            "id": s.id,
-                            "name": s.name,
-                            "slug": s.slug,
-                            "position": s.position,
-                            "probability": float(s.probability),
-                            "is_won": s.is_won,
-                            "is_lost": s.is_lost,
-                        }
-                        for s in pipe.stages
-                    ],
-                }
-            )
-        return out
+        rows = db.scalars(active_pipelines(p.workspace.id)).all()
+        return [pipeline_to_dict(pipe) for pipe in rows]
     finally:
         db.close()
 
@@ -729,26 +721,147 @@ def create_pipeline(
                 o.is_default = False
         db.commit()
         db.refresh(pipe)
-        return {
-            "id": pipe.id,
-            "name": pipe.name,
-            "slug": pipe.slug,
-            "is_default": pipe.is_default,
-            "stages": [
-                {
-                    "id": s.id,
-                    "name": s.name,
-                    "slug": s.slug,
-                    "position": s.position,
-                    "probability": float(s.probability),
-                    "is_won": s.is_won,
-                    "is_lost": s.is_lost,
-                }
-                for s in pipe.stages
-            ],
-        }
+        return pipeline_to_dict(pipe)
     finally:
         db.close()
+
+
+@mcp.tool()
+def update_pipeline(
+    ctx: Context,
+    pipeline_id: str,
+    name: str | None = None,
+    slug: str | None = None,
+    is_default: bool | None = None,
+    data: dict | None = None,
+    stages: list[dict] | None = None,
+    stage_reassignments: list[dict] | None = None,
+) -> dict:
+    """Rename a pipeline, change its slug, or edit its stages. REST: PATCH /pipelines/{id}.
+
+    Scopes: pipelines:write. Role: owner, admin, or member.
+
+    Omitted arguments are left unchanged. ``slug`` must be unique in the
+    workspace, including slugs still held by soft-deleted pipelines. ``data``
+    replaces the whole object when sent. ``is_default=true`` clears the flag
+    on every other pipeline.
+
+    ``stages`` is the full desired set, not a delta. Each entry accepts ``id``,
+    ``name``, ``slug`` (``[a-z0-9][a-z0-9_-]*``), ``position``, ``probability``,
+    ``is_won``, ``is_lost``. Unknown keys are rejected.
+
+    * Pass ``id`` to update that stage. Required when renaming its slug —
+      without ``id``, ``slug`` is matched against the current slug, and a
+      slug that matches nothing is added.
+    * A new stage needs ``name`` and ``slug``. Omitted ``position`` appends it.
+    * Omitted fields on an existing stage stay as they are.
+    * Stages you leave out are removed.
+
+    Removing a stage that still has deals (including already soft-deleted
+    deals) is refused unless ``stage_reassignments`` says where they go.
+    Each entry needs ``from_stage_id`` or ``from_stage_slug``, plus
+    ``to_stage_id`` or ``to_stage_slug``. Omit ``to_pipeline_id`` to land on
+    a stage that remains on this pipeline (including one this call adds).
+    Set ``to_pipeline_id`` to move the deals to another active pipeline.
+    Active deals moved onto a won or lost stage get the same status update
+    as ``move_deal_stage``. Emits ``pipeline.updated`` and, for each moved
+    deal, ``deal.stage_changed``.
+    """
+    from app.schemas import PipelinePatch
+
+    p, db = _principal_from_ctx(ctx)
+    try:
+        _require_scopes(p, "pipelines:write")
+        raw: dict = {}
+        if name is not None:
+            raw["name"] = name
+        if slug is not None:
+            raw["slug"] = slug
+        if is_default is not None:
+            raw["is_default"] = is_default
+        if data is not None:
+            raw["data"] = data
+        if stages is not None:
+            raw["stages"] = stages
+        if stage_reassignments is not None:
+            raw["stage_reassignments"] = stage_reassignments
+        try:
+            patch = PipelinePatch.model_validate(raw)
+        except ValidationError as exc:
+            raise RuntimeError(_format_validation(exc)) from exc
+        background = BackgroundTasks()
+        with _http_errors_as_tool_errors():
+            pipe = update_pipeline_record(db, p, pipeline_id, patch, background=background)
+        db.commit()
+        db.refresh(pipe)
+        _run_background(background)
+        return pipeline_to_dict(pipe)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def delete_pipeline(
+    ctx: Context,
+    pipeline_id: str,
+    force: bool = False,
+    reassign_pipeline_id: str | None = None,
+    reassign_stage_id: str | None = None,
+) -> dict:
+    """Delete a pipeline. REST: DELETE /pipelines/{id}.
+
+    Scopes: pipelines:write (not pipelines:delete). Role: owner or admin.
+
+    By default this refuses when any deal row still references the pipeline,
+    including deals that are already soft-deleted — those rows hold
+    ``pipeline_id`` / ``stage_id``, which are ``ON DELETE RESTRICT``.
+
+    * ``reassign_pipeline_id`` and ``reassign_stage_id`` (both required): move
+      every deal row onto that stage, then hard-delete the pipeline. Its
+      stages are removed with it. Active deals moved onto a won or lost
+      stage follow ``move_deal_stage`` (status and ``closed_at``).
+    * ``force=true``: do not pass reassign. Active deals are soft-deleted
+      (``deleted_at`` plus ``deal.deleted`` with ``hard: false``), and the
+      pipeline is soft-deleted (hidden from ``list_pipelines``, ``is_default``
+      cleared). Stage rows are kept so the deals can be recovered. The slug
+      stays reserved until a later delete with no remaining deals, or a
+      reassign delete, hard-deletes the pipeline. ``force`` does not hard-delete
+      deals.
+    * No deal rows: the pipeline and its stages are hard-deleted whether or
+      not ``force`` is set.
+
+    Emits ``pipeline.deleted`` (timeline + audit). ``mode`` in the result is
+    ``hard`` or ``soft``. ``was_default`` tells you to mark another pipeline
+    default if you still need one; this tool does not promote a replacement.
+    """
+    p, db = _principal_from_ctx(ctx)
+    try:
+        _require_scopes(p, "pipelines:write")
+        background = BackgroundTasks()
+        with _http_errors_as_tool_errors():
+            result = delete_pipeline_record(
+                db,
+                p,
+                pipeline_id,
+                force=force,
+                reassign_pipeline_id=reassign_pipeline_id,
+                reassign_stage_id=reassign_stage_id,
+                background=background,
+            )
+        db.commit()
+        _run_background(background)
+        return result
+    finally:
+        db.close()
+
+
+def _format_validation(exc: ValidationError) -> str:
+    parts: list[str] = []
+    for err in exc.errors():
+        loc = ".".join(str(item) for item in err.get("loc", ()))
+        msg = err.get("msg", "invalid")
+        parts.append(f"{loc}: {msg}" if loc else str(msg))
+    return "; ".join(parts) or "invalid pipeline update"
 
 
 @mcp.tool()
@@ -781,8 +894,7 @@ def create_deal(
             return _replay
         if not pipeline_id:
             pipe = db.scalar(
-                select(Pipeline)
-                .where(Pipeline.workspace_id == p.workspace.id)
+                active_pipelines(p.workspace.id)
                 .order_by(Pipeline.is_default.desc(), Pipeline.created_at.asc())
                 .limit(1)
             )

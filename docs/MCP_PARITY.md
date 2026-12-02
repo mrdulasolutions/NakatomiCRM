@@ -10,7 +10,7 @@ surface — not 1:1 with every route.
 | Contacts | `/contacts/*` | `search_contacts`, `get_contact`, `create_contact`, `update_contact` | |
 | Companies | `/companies/*` | `search_companies`, `get_company`, `create_company`, **`update_company`** | |
 | Account map | compose REST | **`upsert_account_map`** | compound |
-| Pipelines | `/pipelines/*` | `list_pipelines`, `create_pipeline` | |
+| Pipelines | `/pipelines/*` | `list_pipelines`, `create_pipeline`, `update_pipeline`, `delete_pipeline` | Delete refuses while deals remain. Reassign hard-deletes after moving every deal row. `force` soft-deletes the pipeline and its active deals and keeps stages. |
 | Deals | `/deals/*` | `search_deals`, `get_deal`, `create_deal`, **`update_deal`**, `move_deal_stage`, **`advance_deal`** | |
 | Products / lines | `/products`, `/deals/…/line-items` | `create_product`, `search_products`, **`update_product`**, `add_line_item`, `list_line_items`, **`update_line_item`** | |
 | Forecast | `GET /forecast` | `forecast` | |

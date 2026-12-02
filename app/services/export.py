@@ -29,13 +29,13 @@ from app.models import (
     File,
     MemoryLink,
     Note,
-    Pipeline,
     Relationship,
     Task,
     TimelineEvent,
     Webhook,
     Workspace,
 )
+from app.services.pipelines import active_pipelines
 
 EXPORT_SCHEMA_VERSION = 1
 
@@ -83,7 +83,7 @@ def build_export(db: Session, workspace: Workspace, *, include_timeline: bool = 
     }
 
     # Pipelines include their stages inline — mirrors the API's POST /pipelines shape.
-    for pipe in db.scalars(select(Pipeline).where(Pipeline.workspace_id == workspace.id)).all():
+    for pipe in db.scalars(active_pipelines(workspace.id)).all():
         pipe_dict = _serialize(pipe)
         pipe_dict["stages"] = [_serialize(s) for s in pipe.stages]
         data["pipelines"].append(pipe_dict)

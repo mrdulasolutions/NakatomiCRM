@@ -30,8 +30,10 @@ that support OAuth should prompt a login; clients that use static keys must send
 | `get_company` | Single company by id |
 | `create_company` | Create a new company |
 | `update_company` | Patch an existing company |
-| `list_pipelines` | List pipelines + stages for deal creation |
+| `list_pipelines` | List active pipelines + stages (soft-deleted pipelines are omitted) |
 | `create_pipeline` | Create a pipeline and its stages in one call (for fresh installs or HubSpot-style imports) |
+| `update_pipeline` | Rename a pipeline, change its slug, or add, rename, reorder, and remove stages |
+| `delete_pipeline` | Delete a pipeline. Refuses while deals remain unless you reassign them or pass `force` |
 | `search_deals` | Search deals by name and filters (status, company, pipeline, stage) |
 | `get_deal` | Single deal by id — use for "what's the status of the Acme deal?" after `search_deals` |
 | `create_deal` | Create a deal; picks default pipeline + first stage if unspecified |
@@ -85,6 +87,44 @@ All `update_*` tools added for [#27](https://github.com/mrdulasolutions/Nakatomi
   but does not move the stage; use `move_deal_stage` / `advance_deal` for pipeline moves.
 
 `update_contact` / `update_company` keep their original `updates: dict` signature.
+
+### Pipeline delete and update
+
+`update_pipeline` and `delete_pipeline` share their rules with `PATCH /pipelines/{id}` and `DELETE /pipelines/{id}`. Both need `pipelines:write`. Update allows an owner, admin, or member key. Delete allows owner or admin only (the same gate as the existing delete route; it does not require `pipelines:delete`).
+
+`update_pipeline` parameters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `pipeline_id` | Required. |
+| `name`, `slug`, `is_default`, `data` | Omitted values stay unchanged. `slug` must be unique in the workspace, including slugs held by soft-deleted pipelines. `data` replaces the object. `is_default=true` clears the flag on every other pipeline. |
+| `stages` | The full set of stages to keep. Each entry may include `id`, `name`, `slug`, `position`, `probability`, `is_won`, `is_lost`. Unknown keys are rejected. |
+| `stage_reassignments` | Required only when a removed stage still has deals. |
+
+Stage edits:
+
+- Pass `id` to change an existing stage. That is required when renaming its slug. Without `id`, `slug` matches the current slug, and a slug that matches nothing is added (`name` and `slug` required).
+- Omitted fields on an existing stage stay as they are. An omitted `position` on a new stage appends it.
+- Stages left out of `stages` are removed.
+- A removed stage that still has deals, including already soft-deleted deals, is refused until `stage_reassignments` names where those deals go. Use `from_stage_id` or `from_stage_slug`, plus `to_stage_id` or `to_stage_slug`. Leave `to_pipeline_id` unset to land on a stage that remains on this pipeline (including one added in the same call). Set `to_pipeline_id` to move the deals to another active pipeline in the workspace.
+- Active deals moved onto a won or lost stage get the same status and `closed_at` update as `move_deal_stage`.
+
+`delete_pipeline` parameters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `pipeline_id` | Required. |
+| `reassign_pipeline_id`, `reassign_stage_id` | Both required together. Moves every deal row, including already soft-deleted deals, onto that stage, then hard-deletes the pipeline and its stages. |
+| `force` | Soft-deletes the pipeline when deal rows still reference it. Do not combine with reassign. |
+
+What `force` does to deals: it does **not** hard-delete them. `deals.pipeline_id` and `deals.stage_id` are `ON DELETE RESTRICT`, so the pipeline row cannot be removed while a deal points at it, and pipelines follow the same soft-delete column as deals.
+
+- No deal rows: the pipeline and its stages are hard-deleted whether or not `force` is set. `mode` is `hard`.
+- Deal rows, and neither reassign nor `force`: the call refuses with a count and sample deal ids.
+- Reassign: deals move, then the pipeline and stages are hard-deleted. `mode` is `hard`.
+- `force=true`: every active deal is soft-deleted (`deleted_at`, plus `deal.deleted` with `hard: false`). The pipeline is soft-deleted and dropped from `list_pipelines`, and `is_default` is cleared. Stage rows stay so those deals can be recovered. `mode` is `soft`. The slug stays reserved until a later reassign-or-empty delete hard-deletes the pipeline.
+
+Neither path promotes a new default. The result includes `was_default` when the deleted pipeline had been the default. Both paths write `pipeline.deleted` or `pipeline.updated` to the timeline and the audit log. Moved deals also get `deal.stage_changed`.
 
 ## Downloadable workspace exports
 

@@ -4,7 +4,20 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import Activity, Company, Contact, Deal, EntityType, File, Lead, Note, Product, Quote, Task
+from app.models import (
+    Activity,
+    Company,
+    Contact,
+    Deal,
+    EntityType,
+    File,
+    Lead,
+    Note,
+    Pipeline,
+    Product,
+    Quote,
+    Task,
+)
 from app.services.memory.base import MemoryItem
 
 _ENTITIES = {
@@ -18,6 +31,7 @@ _ENTITIES = {
     EntityType.product: Product,
     EntityType.lead: Lead,
     EntityType.quote: Quote,
+    EntityType.pipeline: Pipeline,
 }
 
 

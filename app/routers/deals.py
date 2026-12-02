@@ -38,9 +38,10 @@ router = APIRouter(
 
 
 def _default_pipeline(db: Session, workspace_id: str) -> Pipeline | None:
+    from app.services.pipelines import active_pipelines
+
     return db.scalar(
-        select(Pipeline)
-        .where(Pipeline.workspace_id == workspace_id)
+        active_pipelines(workspace_id)
         .order_by(Pipeline.is_default.desc(), Pipeline.created_at.asc())
         .limit(1)
     )

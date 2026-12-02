@@ -167,12 +167,9 @@ def upsert_contact(
 
 
 def ensure_default_pipeline(db: Session, p: Principal, dry_run: bool) -> tuple[str | None, str | None]:
-    pipe = db.scalar(
-        select(Pipeline)
-        .where(Pipeline.workspace_id == p.workspace.id)
-        .order_by(Pipeline.is_default.desc())
-        .limit(1)
-    )
+    from app.services.pipelines import active_pipelines
+
+    pipe = db.scalar(active_pipelines(p.workspace.id).order_by(Pipeline.is_default.desc()).limit(1))
     if pipe:
         stage = db.scalar(select(Stage).where(Stage.pipeline_id == pipe.id).order_by(Stage.position).limit(1))
         return pipe.id, stage.id if stage else None

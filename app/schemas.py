@@ -229,6 +229,90 @@ class PipelineIn(BaseModel):
     data: dict = {}
 
 
+_SLUG = r"^[a-z0-9][a-z0-9_-]*$"
+
+
+class StageWrite(BaseModel):
+    """One stage in a pipeline update.
+
+    Pass ``id`` to update an existing stage (required when renaming its slug).
+    Without ``id``, ``slug`` matches an existing stage; if nothing matches, the
+    entry is added and ``name`` plus ``slug`` are required. Omitted fields on
+    an existing stage stay as they are.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    slug: str | None = Field(default=None, pattern=_SLUG, max_length=64)
+    position: int | None = None
+    probability: float | None = None
+    is_won: bool | None = None
+    is_lost: bool | None = None
+
+
+class StageReassignment(BaseModel):
+    """Where deals go when ``stages`` drops a stage that still has deals.
+
+    Identify the removed stage with ``from_stage_id`` or its current
+    ``from_stage_slug``. Send the deals to a stage that remains on this
+    pipeline (``to_stage_id`` or ``to_stage_slug``, including a stage this
+    request is adding) or to another pipeline (``to_pipeline_id`` plus
+    ``to_stage_id`` or ``to_stage_slug``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_stage_id: str | None = None
+    from_stage_slug: str | None = None
+    to_stage_id: str | None = None
+    to_stage_slug: str | None = Field(default=None, pattern=_SLUG, max_length=64)
+    to_pipeline_id: str | None = None
+
+    def check(self) -> None:
+        if not self.from_stage_id and not self.from_stage_slug:
+            raise ValueError("stage reassignment needs from_stage_id or from_stage_slug")
+        if not self.to_stage_id and not self.to_stage_slug:
+            raise ValueError("stage reassignment needs to_stage_id or to_stage_slug")
+
+
+class PipelinePatch(BaseModel):
+    """Partial pipeline update. Omitted fields stay unchanged.
+
+    ``stages``, when sent, is the full set of stages to keep. Stages left
+    out are removed. A removed stage that still has deals (including
+    soft-deleted deals) is refused unless ``stage_reassignments`` says
+    where those deals go. ``data``, when sent, replaces the object.
+    ``slug`` must be unique among pipelines in the workspace, including
+    soft-deleted ones.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    slug: str | None = Field(default=None, pattern=_SLUG, max_length=64)
+    is_default: bool | None = None
+    data: dict | None = None
+    stages: list[StageWrite] | None = None
+    stage_reassignments: list[StageReassignment] | None = None
+
+
+class PipelineDeleteOut(BaseModel):
+    ok: bool = True
+    message: str = "deleted"
+    id: str
+    mode: str
+    force: bool
+    was_default: bool
+    deals_reassigned: int = 0
+    deals_soft_deleted: int = 0
+    stages_removed: int = 0
+    stages_retained: int = 0
+    reassign_pipeline_id: str | None = None
+    reassign_stage_id: str | None = None
+
+
 class PipelineOut(ORMBase):
     id: str
     name: str

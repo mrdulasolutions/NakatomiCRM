@@ -16,6 +16,7 @@ from app.models import (
     Deal,
     Lead,
     Note,
+    Pipeline,
     Task,
     TimelineEvent,
 )
@@ -28,6 +29,7 @@ _MODELS: dict[str, Any] = {
     "task": Task,
     "note": Note,
     "activity": Activity,
+    "pipeline": Pipeline,
 }
 
 
