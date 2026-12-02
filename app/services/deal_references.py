@@ -15,7 +15,14 @@ def validate_deal_references(
         stage = db.get(Stage, str(UUID(stage_id)))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("Invalid pipeline or stage") from exc
-    if not pipeline or pipeline.workspace_id != workspace_id or not stage or stage.pipeline_id != pipeline.id:
+    if (
+        not pipeline
+        or pipeline.workspace_id != workspace_id
+        or pipeline.deleted_at is not None
+        or not stage
+        or stage.pipeline_id != pipeline.id
+        or stage.deleted_at is not None
+    ):
         raise ValueError("Stage must belong to a pipeline in this workspace")
     for field, model in (("primary_contact_id", Contact), ("company_id", Company)):
         if fields.get(field):

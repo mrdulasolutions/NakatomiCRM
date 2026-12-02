@@ -16,7 +16,7 @@ _SKILLS: list[dict[str, Any]] = [
     {
         "id": "pipeline-ops",
         "name": "Pipeline operations",
-        "description": "Create deals, advance stages, forecast, log pipeline activity.",
+        "description": "Create deals, advance stages, rename or delete pipelines, forecast, log pipeline activity.",
         "tags": ["deals", "forecast", "mcp"],
         "examples": ["Move ACME deal to negotiation", "Forecast 2026Q3"],
     },

@@ -22,13 +22,13 @@ from app.models import (
     CustomFieldDefinition,
     Deal,
     DealStatus,
-    Pipeline,
     Stage,
     Task,
     TaskStatus,
     WebhookDelivery,
 )
 from app.services.memory import enabled_connectors
+from app.services.pipelines import active_pipelines
 
 
 def _json_hash(payload: dict) -> str:
@@ -93,11 +93,13 @@ def build_context_pack(
         ]
 
     if "pipelines" in want and principal.can("pipelines:read"):
-        pipes = db.scalars(select(Pipeline).where(Pipeline.workspace_id == ws.id)).all()
+        pipes = db.scalars(active_pipelines(ws.id)).all()
         pack["pipelines"] = []
         for pipe in pipes:
             stages = db.scalars(
-                select(Stage).where(Stage.pipeline_id == pipe.id).order_by(Stage.position)
+                select(Stage)
+                .where(Stage.pipeline_id == pipe.id, Stage.deleted_at.is_(None))
+                .order_by(Stage.position)
             ).all()
             pack["pipelines"].append(
                 {
@@ -266,6 +268,8 @@ def build_context_pack(
                 "search_contacts",
                 "create_contact",
                 "create_deal",
+                "update_pipeline",
+                "delete_pipeline",
                 "move_deal_stage",
                 "forecast",
                 "propose_action",

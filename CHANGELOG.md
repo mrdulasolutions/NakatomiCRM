@@ -5,6 +5,17 @@ Historical tags follow [SemVer](https://semver.org/). The `0.0.0.1` release deli
 
 ## [Unreleased]
 
+### Added
+
+- **MCP:** `update_pipeline` and `delete_pipeline`, with REST parity on `PATCH /pipelines/{id}` and `DELETE /pipelines/{id}`.
+- **Events:** `pipeline.updated` and `pipeline.deleted` (timeline + audit log). `EntityType` is stored as `varchar(32)`, so this does not add a migration.
+
+### Changed
+
+- `DELETE /pipelines/{id}` no longer hard-deletes a pipeline that still has deals (that used to fail on the `ON DELETE RESTRICT` foreign key). It now returns 409 unless the caller reassigns every deal row or passes `force=true`.
+- `force=true` soft-deletes active deals and the pipeline, keeps stage rows so the deals can be recovered, and reserves the slug. Reassign moves active and already soft-deleted deals, then hard-deletes the pipeline and its stages. An empty pipeline is still hard-deleted, stages included.
+- `list_pipelines`, `GET /pipelines/{id}`, and default-pipeline selection skip soft-deleted pipelines.
+
 ## [0.0.0.1]
 
 ### Added

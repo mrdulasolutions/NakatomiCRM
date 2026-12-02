@@ -239,6 +239,8 @@ convert_lead
 
 list_pipelines
 create_pipeline
+update_pipeline
+delete_pipeline
 create_deal
 update_deal
 move_deal_stage

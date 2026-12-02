@@ -78,3 +78,8 @@ def test_schema_endpoint(client):
     entities = {e["entity"] for e in data["entities"]}
     assert {"contact", "company", "deal", "relationship", "pipeline"}.issubset(entities)
     assert "contact.created" in data["event_types"]
+    assert "pipeline.deleted" in data["event_types"]
+    assert "pipeline.updated" in data["event_types"]
+    pipeline = next(e for e in data["entities"] if e["entity"] == "pipeline")
+    assert pipeline["endpoints"]["delete"] == "DELETE /pipelines/{id}"
+    assert pipeline["endpoints"]["patch"] == "PATCH /pipelines/{id}"

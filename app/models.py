@@ -68,6 +68,7 @@ class EntityType(str, enum.Enum):
     product = "product"
     lead = "lead"
     quote = "quote"
+    pipeline = "pipeline"
 
 
 class MemberRole(str, enum.Enum):

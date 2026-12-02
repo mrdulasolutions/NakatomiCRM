@@ -115,12 +115,13 @@ def convert_lead(
         pipe = None
         if pipeline_id:
             pipe = db.get(Pipeline, pipeline_id)
+            if pipe is not None and pipe.deleted_at is not None:
+                raise ValueError("pipeline is deleted")
         if pipe is None:
+            from app.services.pipelines import active_pipelines
+
             pipe = db.scalar(
-                select(Pipeline)
-                .where(Pipeline.workspace_id == ws)
-                .order_by(Pipeline.is_default.desc(), Pipeline.created_at.asc())
-                .limit(1)
+                active_pipelines(ws).order_by(Pipeline.is_default.desc(), Pipeline.created_at.asc()).limit(1)
             )
         if pipe is None:
             raise ValueError("no pipeline — create a pipeline before converting to a deal")

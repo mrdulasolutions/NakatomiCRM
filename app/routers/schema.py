@@ -213,7 +213,13 @@ _ENTITIES = [
     EntitySchemaOut(
         entity="pipeline",
         fields={"name": "string", "slug": "slug", "is_default": "bool", "stages": "stage[]"},
-        endpoints={"list": "GET /pipelines", "create": "POST /pipelines"},
+        endpoints={
+            "list": "GET /pipelines",
+            "create": "POST /pipelines",
+            "get": "GET /pipelines/{id}",
+            "patch": "PATCH /pipelines/{id}",
+            "delete": "DELETE /pipelines/{id}",
+        },
     ),
     EntitySchemaOut(
         entity="webhook",
@@ -294,6 +300,8 @@ _EVENT_TYPES = [
     "relationship.deleted",
     "file.uploaded",
     "file.deleted",
+    "pipeline.updated",
+    "pipeline.deleted",
 ]
 
 
